@@ -1,8 +1,12 @@
 {
   "name": "GoBackup",
   "identifier": "com.example.ibackup",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "out": "build",
   "ios": { "minimumSystemVersion": "17.0" },
-  "android": { "minSdk": 26 }
+  "android": { "minSdk": 26 },
+  "updates": {
+    "publicKey": "WInirsUV/F7iHuO+8jPTr6w0R+ahFCUbkiNPAqhHFMk=",
+    "github": "diduweiwu/gobackup"
+  }
 }

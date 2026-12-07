@@ -7,6 +7,8 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
+	"github.com/egoist/mygo/plugins/updater/native"
 	"github.com/egoist/mygo/ui"
 
 	"ibackup/internal/store"
@@ -14,6 +16,9 @@ import (
 )
 
 func main() {
+	// 在线检查新版本、下载安装更新的窗口(native.Plugin 用原生界面画,
+	// 不需要 WebView)。要在 App.Run 之前注册。
+	mygo.Use(native.Plugin)
 	if !mygo.App.RequestSingleInstanceLock() {
 		return // the instance that runs takes over
 	}
@@ -96,7 +101,21 @@ func main() {
 	})
 	mygo.App.WhenReady(func() {
 		mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-			{Role: mygo.RoleAppMenu},
+			// 应用菜单:RoleAppMenu 的默认项是固定的,插不进「检查更新」,
+			// 所以把默认项照 roleSubmenu 摆一遍,把「检查更新…」放在「关于」
+			// 后面,这是 macOS 应用放它的地方。
+			{Label: "GoBackup", Submenu: []*mygo.MenuItem{
+				{Role: mygo.RoleAbout},
+				updater.MenuItem(),
+				{Type: mygo.MenuItemSeparator},
+				{Role: mygo.RoleServices},
+				{Type: mygo.MenuItemSeparator},
+				{Role: mygo.RoleHide},
+				{Role: mygo.RoleHideOthers},
+				{Role: mygo.RoleUnhide},
+				{Type: mygo.MenuItemSeparator},
+				{Role: mygo.RoleQuit},
+			}},
 			{Label: "任务", Submenu: []*mygo.MenuItem{
 				{Label: "新建备份任务", Accelerator: "CmdOrCtrl+N", Click: func(*mygo.MenuItem, *mygo.Window) { a.post(a.newJob) }},
 				{Label: "立即备份", Accelerator: "CmdOrCtrl+B", Click: func(*mygo.MenuItem, *mygo.Window) { a.post(a.backupShown) }},

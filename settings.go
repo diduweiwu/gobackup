@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -86,6 +87,12 @@ func (a *app) aboutPage(c *ui.Context) {
 						ui.Text(c, "GoBackup").FontSize(17).Bold().SingleLine()
 						ui.Text(c, a.version()).FontSize(13).TextColor(t.TextMuted).SingleLine()
 					})
+					// 「检查更新」打开更新窗口:它自己会说出检查的结果、
+					// 新版本的说明,并带进度条下载安装。开发版没有更新
+					// 可言,窗口也会说明这一点。
+					ui.Column(c).Grow(1).Children(func() {})
+					check := ui.Button(c, "检查更新")
+					check.OnClick(func() { updater.CheckForUpdates() })
 				})
 				ui.Divider(c)
 				for _, line := range []struct{ what, how string }{

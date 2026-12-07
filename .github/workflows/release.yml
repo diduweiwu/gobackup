@@ -1,7 +1,13 @@
 # 发布:推一个 v 开头的 tag(如 v0.2.0),三个平台各自在对应系统的节点上打包,
-# 发成一个 Release。  git tag v0.2.0 && git push origin v0.2.0
-# 产物在 Release 的附件里:dmg、GoBackup.app 的 zip、exe、安装包、deb、rpm、
-# tar.gz,外加一份 checksums.txt。
+# 带着更新签名(私钥在仓库 secrets 的 MYGO_UPDATER_PRIVATE_KEY 里,由
+# mygo keygen 生成)通过 mygo build -upload 传到一个草稿 Release:除了
+# 安装包,还有每个平台的更新归档和 update-<平台>.json 清单。全部传完,
+# 最后一个节点生成校验和,把草稿发布出去——装出去的应用就能在线检查并
+# 升级到这个版本了。
+#   git tag v0.2.0 && git push origin v0.2.0
+# 产物在 Release 的附件里:dmg、GoBackup-macOS.zip、安装包、deb、rpm、
+# tar.gz、更新归档(gobackup-<版本>-<平台>.tar.gz)、update-<平台>.json、
+# checksums.txt。
 name: Release
 
 on:
@@ -12,7 +18,21 @@ permissions:
   contents: write
 
 jobs:
+  draft-release:
+    runs-on: ubuntu-latest
+    steps:
+      # 草稿先建好,各平台才能往同一个 Release 里传;重跑不重建。
+      - name: 建草稿 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          fi
+
   macos:
+    needs: draft-release
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,21 +41,23 @@ jobs:
           go-version-file: go.mod
       - name: 版本号对齐 tag
         run: ./build.sh version "${GITHUB_REF_NAME#v}"
-      - name: 打包 macOS
-        run: ./build.sh build mac
       # mygo 打包时已经做了 ad-hoc 本地签名:Apple Silicon 可以直接运行,
       # 别人首次打开会有「无法验证开发者」的提示,右键 → 打开即可。
-      - name: 打包 zip
-        run: (cd build/darwin-universal && rm -f GoBackup-macOS.zip && zip -qry GoBackup-macOS.zip *.app)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos
-          if-no-files-found: error
-          path: |
-            build/darwin-universal/*.dmg
-            build/darwin-universal/*.zip
+      - name: 打包 macOS 并上传
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: ./build.sh build mac -upload
+      - name: 传 app 的 zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd build/darwin-universal && rm -f GoBackup-macOS.zip && zip -qry GoBackup-macOS.zip *.app)
+          gh release upload "$GITHUB_REF_NAME" build/darwin-universal/GoBackup-macOS.zip \
+            --repo "$GITHUB_REPOSITORY" --clobber
 
   windows:
+    needs: draft-release
     runs-on: windows-latest
     defaults:
       run:
@@ -45,24 +67,23 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: 版本号对齐 tag
+        run: ./build.sh version "${GITHUB_REF_NAME#v}"
       # windows 镜像没预装 NSIS,用 Chocolatey 装。它把安装路径写进系统 PATH,
       # 但任务进程不会中途重读,所以在本步里显式导出;找不到 makensis 直接失败,
       # 不让 build.sh 静默降级成只出裸 exe。
-      - name: 版本号对齐 tag
-        run: ./build.sh version "${GITHUB_REF_NAME#v}"
-      - name: 安装 NSIS 并打包 Windows
+      - name: 安装 NSIS 并打包 Windows 上传
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
           choco install nsis -y --no-progress
           export PATH="/c/Program Files (x86)/NSIS:$PATH"
           command -v makensis
-          ./build.sh build windows
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows
-          if-no-files-found: error
-          path: build/windows-amd64/*.exe
+          ./build.sh build windows -upload
 
   linux:
+    needs: draft-release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -71,28 +92,26 @@ jobs:
           go-version-file: go.mod
       - name: 版本号对齐 tag
         run: ./build.sh version "${GITHUB_REF_NAME#v}"
-      - name: 打包 Linux
-        run: ./build.sh build linux
-      - uses: actions/upload-artifact@v4
-        with:
-          name: linux
-          if-no-files-found: error
-          path: |
-            build/linux-amd64/*.deb
-            build/linux-amd64/*.rpm
-            build/linux-amd64/*.tar.gz
+      - name: 打包 Linux 并上传
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: ./build.sh build linux -upload
 
   release:
     needs: [macos, windows, linux]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          merge-multiple: true
-          path: release
       - name: 校验和
-        run: cd release && sha256sum * > checksums.txt
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: release/*
-          generate_release_notes: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir release
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir release
+          (cd release && sha256sum * > checksums.txt)
+          gh release upload "$GITHUB_REF_NAME" release/checksums.txt \
+            --repo "$GITHUB_REPOSITORY" --clobber
+      - name: 发布 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

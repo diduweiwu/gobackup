@@ -8,7 +8,10 @@
 #   ./build.sh test                        测试与静态检查
 #
 # build 的目标可以是 mac、windows、linux、all(默认,三个都打),或 mygo 的
-# 写法,如 windows/arm64、darwin/universal,多个用逗号分开。
+# 写法,如 windows/arm64、darwin/universal,多个用逗号分开。目标后面的参数
+# 原样交给 mygo build,如 -upload:带着更新签名把产物传到 GitHub 的草稿
+# Release,装出去的应用才能在线升级。它需要 MYGO_UPDATER_PRIVATE_KEY 环境变量
+# (mygo keygen 生成的 mygo-update.key 的内容)。
 #
 # 在任何系统上都能打出全部平台的包。签名和 dmg 需要 macOS;Windows 的
 # 安装包(setup .exe)需要 NSIS,没装就只生成 iBackup.exe。
@@ -64,6 +67,12 @@ platform_for() {
 
 cmd_build() {
 	local target=${1:-all} platform p where=$OUT
+	# 目标后面的参数原样交给 mygo build,如 -upload。
+	local extra=()
+	if [[ $# -gt 0 ]]; then
+		shift
+		extra=("$@")
+	fi
 	local dirs=() flags=()
 	platform="$(platform_for "$target")"
 	# 产物在 build/<系统>-<架构> 里。先清掉要打的那几个,免得旧版本的包混在里面。
@@ -81,8 +90,8 @@ cmd_build() {
 	fi
 
 	echo "正在构建 GoBackup $(current_version):$platform"
-	# flags 为空时 bash 3.2 不能直接展开它,所以这样写。
-	go tool mygo build -platform "$platform" ${flags[@]+"${flags[@]}"}
+	# flags、extra 为空时 bash 3.2 不能直接展开它们,所以这样写。
+	go tool mygo build -platform "$platform" ${flags[@]+"${flags[@]}"} ${extra[@]+"${extra[@]}"}
 
 	if [[ -n $no_installer ]]; then
 		echo "没有安装 NSIS(makensis):Windows 只生成了 iBackup.exe,没有安装包。"
