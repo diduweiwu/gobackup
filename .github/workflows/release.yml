@@ -1,0 +1,79 @@
+# 发布:推一个 v 开头的 tag(如 v0.2.0),三个平台的包打出来,发成一个 Release。
+#   git tag v0.2.0 && git push origin v0.2.0
+# 产物在 Release 的附件里:dmg、GoBackup.app 的 zip、exe、安装包、deb、rpm、tar.gz,
+# 外加一份 checksums.txt。也可以在 Actions 页面手动触发,只打包不发 Release。
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: 版本号对齐 tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: ./build.sh version "${GITHUB_REF_NAME#v}"
+      - name: 打包 macOS
+        run: ./build.sh build mac
+      # mygo 打包时已经做了 ad-hoc 本地签名:Apple Silicon 可以直接运行,
+      # 别人首次打开会有「无法验证开发者」的提示,右键 → 打开即可。
+      - name: 打包 zip
+        run: (cd build/darwin-universal && rm -f GoBackup-macOS.zip && zip -qry GoBackup-macOS.zip *.app)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          if-no-files-found: error
+          path: |
+            build/darwin-universal/*.dmg
+            build/darwin-universal/*.zip
+
+  windows-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: 安装 NSIS
+        run: sudo apt-get update && sudo apt-get install -y nsis
+      - name: 版本号对齐 tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: ./build.sh version "${GITHUB_REF_NAME#v}"
+      - name: 打包 Windows 和 Linux
+        run: ./build.sh build windows,linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-linux
+          if-no-files-found: error
+          path: |
+            build/windows-amd64/*.exe
+            build/linux-amd64/*.deb
+            build/linux-amd64/*.rpm
+            build/linux-amd64/*.tar.gz
+
+  release:
+    needs: [macos, windows-linux]
+    # 手动触发只打包,不发布。
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: release
+      - name: 校验和
+        run: cd release && sha256sum * > checksums.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          generate_release_notes: true
