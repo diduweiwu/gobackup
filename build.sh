@@ -43,16 +43,29 @@ open_dir() {
 	esac
 }
 
+# platform_for 把目标写法换算成 mygo 的平台写法:简称 mac、windows、linux
+# 各换成对应平台,mygo 原生写法(GOOS/GOARCH 等)原样保留,多个用逗号分开。
+platform_for() {
+	local target=$1 t
+	case $target in
+	all) echo "darwin/universal,windows/amd64,linux/amd64" && return ;;
+	esac
+	local IFS=, out=()
+	for t in $target; do
+		case $t in
+		mac | darwin) out+=(darwin/universal) ;;
+		windows) out+=(windows/amd64) ;;
+		linux) out+=(linux/amd64) ;;
+		*) out+=("$t") ;;
+		esac
+	done
+	echo "${out[*]}"
+}
+
 cmd_build() {
 	local target=${1:-all} platform p where=$OUT
 	local dirs=() flags=()
-	case "$target" in
-	all) platform="darwin/universal,windows/amd64,linux/amd64" ;;
-	mac | darwin) platform="darwin/universal" ;;
-	windows) platform="windows/amd64" ;;
-	linux) platform="linux/amd64" ;;
-	*) platform="$target" ;;
-	esac
+	platform="$(platform_for "$target")"
 	# 产物在 build/<系统>-<架构> 里。先清掉要打的那几个,免得旧版本的包混在里面。
 	for p in ${platform//,/ }; do
 		dirs+=("${p//\//-}")
