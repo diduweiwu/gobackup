@@ -1,9 +1,7 @@
-# 提交和PR的检查:三个平台的测试与静态检查。
+# PR 的检查:三个平台的测试与静态检查。直推 master 不跑,发版走 Release。
 name: CI
 
 on:
-  push:
-    branches: [master]
   pull_request:
 
 jobs:
