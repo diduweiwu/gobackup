@@ -45,10 +45,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      # windows 镜像自带 NSIS;万一哪天没了,这里直接失败,
-      # 不让 build.sh 静默降级成只有裸 exe 的发布。
-      - name: 确认 NSIS 可用
-        run: command -v makensis
+      # windows 镜像没预装 NSIS,用 Chocolatey 装上;build.sh 靠它出安装包
+      # (setup exe),没装的话只会出裸 exe。
+      - name: 安装 NSIS
+        run: choco install nsis -y --no-progress
       - name: 版本号对齐 tag
         run: ./build.sh version "${GITHUB_REF_NAME#v}"
       - name: 打包 Windows
