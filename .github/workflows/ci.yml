@@ -1,8 +1,10 @@
-# PR 的检查:三个平台的测试与静态检查。直推 master 不跑,发版走 Release。
+# PR 的检查:三个平台的测试与静态检查。直推 master 不跑,发版走 Release;
+# 想手动验证时,在 Actions 页面对任意分支点 Run workflow。
 name: CI
 
 on:
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
