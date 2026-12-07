@@ -45,14 +45,17 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      # windows 镜像没预装 NSIS,用 Chocolatey 装上;build.sh 靠它出安装包
-      # (setup exe),没装的话只会出裸 exe。
-      - name: 安装 NSIS
-        run: choco install nsis -y --no-progress
+      # windows 镜像没预装 NSIS,用 Chocolatey 装。它把安装路径写进系统 PATH,
+      # 但任务进程不会中途重读,所以在本步里显式导出;找不到 makensis 直接失败,
+      # 不让 build.sh 静默降级成只出裸 exe。
       - name: 版本号对齐 tag
         run: ./build.sh version "${GITHUB_REF_NAME#v}"
-      - name: 打包 Windows
-        run: ./build.sh build windows
+      - name: 安装 NSIS 并打包 Windows
+        run: |
+          choco install nsis -y --no-progress
+          export PATH="/c/Program Files (x86)/NSIS:$PATH"
+          command -v makensis
+          ./build.sh build windows
       - uses: actions/upload-artifact@v4
         with:
           name: windows
